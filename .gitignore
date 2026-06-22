@@ -1,0 +1,53 @@
+# Build outputs
+/build/
+/build-*/
+/CKKS-Matrix/build*/
+/Transformer-CKKS/build*/
+/Transformer-CKKS/cmake-build-*/
+
+# Local install prefixes
+/local/
+/local-seal41-bs/
+
+# Experiment outputs and logs
+/OUTPUT/
+/ALL-OUTPUT/
+/CKKS-Matrix/logs/
+/CKKS-Matrix/benchmarks/results/*/raw/
+/Transformer-CKKS/data/
+/Transformer-CKKS/inference.txt
+/Transformer-CKKS/_*_2pc
+*.log
+*.tmp
+compile_commands.json
+
+# Third-party build artifacts. Source trees, especially SEAL-4.1-bs, are kept.
+/third_party/**/build/
+/third_party/**/build-*/
+/third_party/**/build_*/
+/third_party/**/build-project-r/
+/third_party/**/cmake-build-*/
+/third_party/**/install/
+
+# EzPC local build/install artifacts
+/EzPC/
+/EzPC/SCI/build/
+/EzPC/SCI/build-*/
+/EzPC/emp_build/
+/EzPC/build/
+/EzPC/bin/
+/EzPC/mpc_venv/
+
+# Local editor/tooling noise
+.cache/
+.vscode/
+.idea/
+*~
+
+# Shell redirection typo artifacts produced during exploratory runs
+/Transformer-CKKS/=
+/Transformer-CKKS/2^ << s_out*
+/Transformer-CKKS/MPC
+/Transformer-CKKS/RLWE
+/Transformer-CKKS/SinC
+/Transformer-CKKS/coefficient-RLWE*
