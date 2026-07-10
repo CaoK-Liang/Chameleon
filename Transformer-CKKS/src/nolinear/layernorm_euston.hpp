@@ -31,7 +31,8 @@ struct EustonLayerNormConfig {
     // power of two so CKKS scale metadata remains valid.
     double calibration_sum_sq = 0.0;
     double inverse_bound = 2.0;
-    int inverse_iters = 3;
+    int inverse_iters = 2;
+    int sqrt_poly_degree = 3;
     std::uint64_t mask_seed = 0x4c4e455553544f4eULL;
 
     // Optional public affine parameters. Empty vectors mean gamma=1, beta=0.
@@ -66,7 +67,7 @@ struct EustonLayerNormResult {
 
 EustonLayerNormConfig bert_large_128_euston_layernorm_config();
 EustonLayerNormConfig bert_large_256_euston_layernorm_config();
-EustonLayerNormConfig bert_base_64_euston_layernorm_config();
+EustonLayerNormConfig gpt2_64_euston_layernorm_config();
 EustonLayerNormConfig bert_base_128_euston_layernorm_config();
 
 seal::SEALContext make_euston_layernorm_context(

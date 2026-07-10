@@ -48,7 +48,7 @@ struct LinearScoreResult {
 
 LinearScoreConfig bert_large_128_score_config();
 LinearScoreConfig bert_large_256_score_config();
-LinearScoreConfig bert_base_64_score_config();
+LinearScoreConfig gpt2_64_score_config();
 LinearScoreConfig bert_base_128_score_config();
 
 seal::SEALContext make_linear_score_context(const LinearScoreConfig& config);

@@ -660,7 +660,7 @@ LinearQkvConfig bert_large_256_config() {
     return config;
 }
 
-LinearQkvConfig bert_base_64_config() {
+LinearQkvConfig gpt2_64_config() {
     LinearQkvConfig config;
     config.sequence_length = 64;
     config.hidden_size = kBertBaseHiddenSize;

@@ -22,7 +22,8 @@ struct EustonSoftmaxConfig {
 
     std::size_t poly_modulus_degree = 16384;
     std::vector<int> coeff_modulus_bits =
-        {58, 40, 41, 41, 41, 41, 41, 42, 39, 39, 39, 58};
+        {58, 38, 38, 38, 38, 38, 38, 38, 38,
+         38, 38, 38, 38, 38, 38, 38, 42, 58};
     int scale_bits = 38;
     int he_threads = 1;
     int mpc_threads = 32;
@@ -33,6 +34,7 @@ struct EustonSoftmaxConfig {
     double inverse_bound = 32.0;
     int inverse_iters = 4;
     bool use_euston_scale_metadata_tricks = true;
+    int exp_range_reduction_power = 1;
 };
 
 struct EustonSoftmaxStage {
@@ -59,7 +61,7 @@ struct EustonSoftmaxResult {
 };
 
 EustonSoftmaxConfig bert_large_128_euston_softmax_config();
-EustonSoftmaxConfig bert_base_64_euston_softmax_config();
+EustonSoftmaxConfig gpt2_64_euston_softmax_config();
 EustonSoftmaxConfig bert_base_128_euston_softmax_config();
 
 seal::SEALContext make_euston_softmax_context(
@@ -91,6 +93,10 @@ EustonSoftmaxResult run_euston_softmax_mpc(
     const linear::MpcScoreShares& shifted_score_shares);
 
 std::vector<linear::HostMatrix> reference_euston_softmax(
+    const std::vector<linear::HostMatrix>& shifted_scores,
+    const EustonSoftmaxConfig& config);
+
+std::vector<linear::HostMatrix> reference_euston_softmax_approx(
     const std::vector<linear::HostMatrix>& shifted_scores,
     const EustonSoftmaxConfig& config);
 

@@ -813,7 +813,7 @@ LinearScoreConfig bert_large_256_score_config() {
     return config;
 }
 
-LinearScoreConfig bert_base_64_score_config() {
+LinearScoreConfig gpt2_64_score_config() {
     LinearScoreConfig config;
     config.sequence_length = 64;
     config.hidden_size = kBertBaseHiddenSize;
@@ -826,7 +826,7 @@ LinearScoreConfig bert_base_64_score_config() {
 }
 
 LinearScoreConfig bert_base_128_score_config() {
-    LinearScoreConfig config = bert_base_64_score_config();
+    LinearScoreConfig config = gpt2_64_score_config();
     config.sequence_length = 128;
     return config;
 }

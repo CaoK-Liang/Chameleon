@@ -732,7 +732,7 @@ MoaiGeluConfig bert_large_256_moai_gelu_config() {
     return config;
 }
 
-MoaiGeluConfig bert_base_64_moai_gelu_config() {
+MoaiGeluConfig gpt2_64_moai_gelu_config() {
     MoaiGeluConfig config;
     config.sequence_length = 64;
     config.intermediate_size = 3072;

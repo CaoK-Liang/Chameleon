@@ -17,8 +17,8 @@ struct MoaiGeluConfig {
 
     std::size_t poly_modulus_degree = 32768;
     std::vector<int> coeff_modulus_bits =
-        {60, 40, 40, 40, 40, 40, 40, 40, 60};
-    int scale_bits = 40;
+        {60, 45, 45, 45, 45, 45, 45, 45, 60};
+    int scale_bits = 45;
     int he_threads = 8;
     int mpc_threads = 32;
 
@@ -47,7 +47,7 @@ struct MoaiGeluResult {
 
 MoaiGeluConfig bert_large_128_moai_gelu_config();
 MoaiGeluConfig bert_large_256_moai_gelu_config();
-MoaiGeluConfig bert_base_64_moai_gelu_config();
+MoaiGeluConfig gpt2_64_moai_gelu_config();
 MoaiGeluConfig bert_base_128_moai_gelu_config();
 
 seal::SEALContext make_moai_gelu_context(

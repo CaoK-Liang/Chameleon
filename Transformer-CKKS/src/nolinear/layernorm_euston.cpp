@@ -115,7 +115,8 @@ void validate_config(const EustonLayerNormConfig& config) {
     if (config.variance_magnify <= 0.0 || config.calibration_sum_sq < 0.0 ||
         config.epsilon < 0.0 ||
         config.inverse_bound <= 0.0 ||
-        config.inverse_iters < 0) {
+        config.inverse_iters < 0 ||
+        (config.sqrt_poly_degree != 2 && config.sqrt_poly_degree != 3)) {
         throw std::invalid_argument("invalid Euston LayerNorm approximation parameter");
     }
     if (!config.gamma.empty() && config.gamma.size() != config.hidden_size) {
@@ -519,6 +520,32 @@ void multiply_const_rescale(const seal::SEALContext& context,
     dst.scale() = target_scale;
 }
 
+double last_coeff_modulus(const seal::SEALContext& context,
+                          seal::parms_id_type parms_id) {
+    const auto context_data = context.get_context_data(parms_id);
+    if (!context_data) {
+        throw std::invalid_argument("invalid parms_id for CKKS scale compensation");
+    }
+    const auto& moduli = context_data->parms().coeff_modulus();
+    if (moduli.empty()) {
+        throw std::invalid_argument("CKKS level has no coefficient modulus");
+    }
+    return static_cast<double>(moduli.back().value());
+}
+
+void multiply_const_rescale_to_target(const seal::SEALContext& context,
+                                      seal::CKKSEncoder& encoder,
+                                      const seal::Ciphertext& src,
+                                      double constant,
+                                      double target_scale,
+                                      seal::Ciphertext& dst) {
+    const double plain_scale =
+        target_scale * last_coeff_modulus(context, src.parms_id()) /
+        src.scale();
+    multiply_const_rescale(context, encoder, src, constant, plain_scale,
+                           target_scale, dst);
+}
+
 void multiply_const_scale_one_inplace(const seal::SEALContext& context,
                                       seal::CKKSEncoder& encoder,
                                       seal::Ciphertext& ct,
@@ -546,6 +573,20 @@ void square_rescale_natural_inplace(seal::Ciphertext& ct,
     evaluator.square_inplace(ct);
     evaluator.relinearize_inplace(ct, relin_keys);
     evaluator.rescale_to_next_inplace(ct);
+}
+
+void multiply_rescale_inplace(seal::Ciphertext& lhs,
+                              seal::Ciphertext& rhs,
+                              seal::Evaluator& evaluator,
+                              const seal::RelinKeys& relin_keys,
+                              double target_scale) {
+    evaluator.mod_switch_to_inplace(lhs, rhs.parms_id());
+    lhs.scale() = target_scale;
+    rhs.scale() = target_scale;
+    evaluator.multiply_inplace(lhs, rhs);
+    evaluator.relinearize_inplace(lhs, relin_keys);
+    evaluator.rescale_to_next_inplace(lhs);
+    lhs.scale() = target_scale;
 }
 
 std::vector<seal::Ciphertext> sum_by_hidden_rotations(
@@ -688,7 +729,8 @@ seal::Ciphertext sqrt_one_plus_approx(const seal::SEALContext& context,
     seal::Evaluator& evaluator = evaluator_handle.get();
     seal::Ciphertext x2 = x;
 
-    if (config.use_euston_scale_metadata_tricks) {
+    if (config.use_euston_scale_metadata_tricks &&
+        config.sqrt_poly_degree < 3) {
         square_rescale_natural_inplace(x2, evaluator, relin_keys);
         evaluator.negate_inplace(x2);
         const double common_scale = 8.0 * x2.scale();
@@ -712,18 +754,31 @@ seal::Ciphertext sqrt_one_plus_approx(const seal::SEALContext& context,
 
     square_rescale_inplace(x2, evaluator, relin_keys, target_scale);
     seal::Ciphertext x2_scaled;
-    multiply_const_rescale(context, encoder, x2, -1.0 / 8.0,
-                           target_scale, target_scale, x2_scaled);
+    multiply_const_rescale_to_target(context, encoder, x2, -1.0 / 8.0,
+                                     target_scale, x2_scaled);
 
     seal::Ciphertext half_x;
-    multiply_const_rescale(context, encoder, x, 0.5,
-                           target_scale, target_scale, half_x);
+    multiply_const_rescale_to_target(context, encoder, x, 0.5,
+                                     target_scale, half_x);
     evaluator.mod_switch_to_inplace(half_x, x2_scaled.parms_id());
     half_x.scale() = target_scale;
     add_const_inplace(context, encoder, half_x, 1.0);
     x2_scaled.scale() = half_x.scale();
     evaluator.add_inplace(half_x, x2_scaled);
     half_x.scale() = target_scale;
+    if (config.sqrt_poly_degree >= 3) {
+        seal::Ciphertext x3 = x;
+        seal::Ciphertext x2_for_x3 = x2;
+        multiply_rescale_inplace(x3, x2_for_x3, evaluator, relin_keys,
+                                 target_scale);
+        seal::Ciphertext x3_scaled;
+        multiply_const_rescale_to_target(context, encoder, x3, 1.0 / 16.0,
+                                         target_scale, x3_scaled);
+        evaluator.mod_switch_to_inplace(half_x, x3_scaled.parms_id());
+        half_x.scale() = x3_scaled.scale();
+        evaluator.add_inplace(half_x, x3_scaled);
+        half_x.scale() = target_scale;
+    }
     return half_x;
 }
 
@@ -774,11 +829,23 @@ std::vector<seal::Ciphertext> sqrt_denominator(
                 normalized.scale() = desired_scale;
             }
             add_const_inplace(context, encoder, normalized, -1.0);
+            if (metadata_magnify && config.sqrt_poly_degree >= 3) {
+                seal::Ciphertext lowered;
+                multiply_const_rescale_to_target(context, encoder, normalized,
+                                                 1.0, target_scale, lowered);
+                normalized = std::move(lowered);
+            }
             roots[index] = sqrt_one_plus_approx(
                 context, relin_keys, encoder, config, normalized, target_scale);
             const double inverse_input_scale =
-                target_scale * config.variance_magnify;
-            if (roots[index].scale() < inverse_input_scale / 4.0) {
+                target_scale *
+                (config.sqrt_poly_degree >= 3
+                     ? std::min(variance_magnify, 3.0)
+                     : variance_magnify);
+            const double raise_threshold =
+                config.sqrt_poly_degree >= 3 ? inverse_input_scale
+                                             : inverse_input_scale / 4.0;
+            if (roots[index].scale() < raise_threshold) {
                 const double raw_factor =
                     inverse_input_scale / roots[index].scale();
                 multiply_const_scale_one_inplace(context, encoder, roots[index],
@@ -879,9 +946,10 @@ void normalize_inplace(const seal::SEALContext& context,
             const auto index = static_cast<std::size_t>(i);
             if (std::abs(final_factor - 1.0) > 1e-12) {
                 seal::Ciphertext scaled;
-                multiply_const_rescale(context, encoder, centered[index],
-                                       final_factor, target_scale,
-                                       target_scale, scaled);
+                multiply_const_rescale_to_target(context, encoder,
+                                                 centered[index],
+                                                 final_factor, target_scale,
+                                                 scaled);
                 centered[index] = std::move(scaled);
             }
             seal::Ciphertext inv = inverses[index];
@@ -1084,8 +1152,14 @@ void apply_public_affine_inplace(linear::MpcMatrixShares& shares,
     }
 }
 
-double sqrt_one_plus_plain_approx(double x) {
-    return 1.0 + 0.5 * x - 0.125 * x * x;
+double sqrt_one_plus_plain_approx(double x,
+                                  const EustonLayerNormConfig& config) {
+    const double x2 = x * x;
+    double result = 1.0 + 0.5 * x - 0.125 * x2;
+    if (config.sqrt_poly_degree >= 3) {
+        result += 0.0625 * x2 * x;
+    }
+    return result;
 }
 
 double inverse_euston_plain_approx(double x,
@@ -1114,7 +1188,7 @@ EustonLayerNormConfig bert_large_256_euston_layernorm_config() {
     return config;
 }
 
-EustonLayerNormConfig bert_base_64_euston_layernorm_config() {
+EustonLayerNormConfig gpt2_64_euston_layernorm_config() {
     EustonLayerNormConfig config;
     config.sequence_length = 64;
     config.hidden_size = 768;
@@ -1315,7 +1389,7 @@ linear::HostMatrix reference_euston_layernorm_approx(
             (sum_sq + static_cast<double>(config.hidden_size) * config.epsilon) /
                 variance_magnify - 1.0;
         const double root =
-            sqrt_one_plus_plain_approx(normalized_sum);
+            sqrt_one_plus_plain_approx(normalized_sum, config);
         const double inverse =
             inverse_euston_plain_approx(root, config);
         for (std::size_t feature = 0; feature < config.hidden_size; ++feature) {

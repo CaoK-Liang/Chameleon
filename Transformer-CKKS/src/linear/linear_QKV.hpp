@@ -75,7 +75,7 @@ struct LinearQkvResult {
 
 LinearQkvConfig bert_large_128_config();
 LinearQkvConfig bert_large_256_config();
-LinearQkvConfig bert_base_64_config();
+LinearQkvConfig gpt2_64_config();
 LinearQkvConfig bert_base_128_config();
 
 std::size_t rows_per_ciphertext(const LinearQkvConfig& config);

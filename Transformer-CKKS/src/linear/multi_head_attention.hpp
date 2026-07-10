@@ -45,7 +45,7 @@ struct MultiHeadAttentionResult {
 
 MultiHeadAttentionConfig bert_large_128_multi_head_attention_config();
 MultiHeadAttentionConfig bert_large_256_multi_head_attention_config();
-MultiHeadAttentionConfig bert_base_64_multi_head_attention_config();
+MultiHeadAttentionConfig gpt2_64_multi_head_attention_config();
 MultiHeadAttentionConfig bert_base_128_multi_head_attention_config();
 
 std::size_t multi_head_attention_rows_per_ciphertext(

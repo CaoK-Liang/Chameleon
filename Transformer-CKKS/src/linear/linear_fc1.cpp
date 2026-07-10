@@ -402,7 +402,7 @@ LinearFc1Config bert_large_256_linear_fc1_config() {
     return config;
 }
 
-LinearFc1Config bert_base_64_linear_fc1_config() {
+LinearFc1Config gpt2_64_linear_fc1_config() {
     LinearFc1Config config;
     config.sequence_length = 64;
     config.hidden_size = kBertBaseHiddenSize;

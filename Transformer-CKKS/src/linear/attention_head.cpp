@@ -770,7 +770,7 @@ AttentionHeadConfig bert_large_256_attention_head_config() {
     return config;
 }
 
-AttentionHeadConfig bert_base_64_attention_head_config() {
+AttentionHeadConfig gpt2_64_attention_head_config() {
     AttentionHeadConfig config;
     config.sequence_length = 64;
     config.hidden_size = kBertBaseHiddenSize;
@@ -783,7 +783,7 @@ AttentionHeadConfig bert_base_64_attention_head_config() {
 }
 
 AttentionHeadConfig bert_base_128_attention_head_config() {
-    AttentionHeadConfig config = bert_base_64_attention_head_config();
+    AttentionHeadConfig config = gpt2_64_attention_head_config();
     config.sequence_length = 128;
     return config;
 }

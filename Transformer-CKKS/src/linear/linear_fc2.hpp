@@ -46,7 +46,7 @@ struct LinearFc2Result {
 
 LinearFc2Config bert_large_128_linear_fc2_config();
 LinearFc2Config bert_large_256_linear_fc2_config();
-LinearFc2Config bert_base_64_linear_fc2_config();
+LinearFc2Config gpt2_64_linear_fc2_config();
 LinearFc2Config bert_base_128_linear_fc2_config();
 
 std::size_t linear_fc2_rows_per_ciphertext(

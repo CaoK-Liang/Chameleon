@@ -8,6 +8,7 @@
 #endif
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <complex>
@@ -23,6 +24,16 @@ namespace {
 using Clock = std::chrono::steady_clock;
 using HostMatrix = linear::HostMatrix;
 namespace two_party = transformer_ckks::runtime;
+
+constexpr std::array<double, 8> kCipherExp5EustonCoeffs{
+    0.9999176045120705,
+    0.9987416303869157,
+    0.4953285812872865,
+    0.159281595830637,
+    0.03551592614263832,
+    0.00533666218566905,
+    0.00048218432821377466,
+    1.9546405829954175e-05};
 
 double elapsed_ms(const Clock::time_point& start) {
     return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
@@ -71,6 +82,11 @@ void validate_config(const EustonSoftmaxConfig& config) {
     }
     if (config.he_threads <= 0 || config.mpc_threads <= 0) {
         throw std::invalid_argument("softmax thread counts must be positive");
+    }
+    if (config.inverse_bound <= 0.0 || config.inverse_iters < 0 ||
+        config.exp_range_reduction_power < 0 ||
+        config.exp_range_reduction_power > 8) {
+        throw std::invalid_argument("invalid Euston softmax approximation parameter");
     }
 }
 
@@ -324,6 +340,36 @@ double sample_mask(std::uint64_t& state) {
     const std::uint64_t bits = splitmix64(state);
     const int centered = static_cast<int>(bits % 2000001ULL) - 1000000;
     return static_cast<double>(centered) / 1000000.0;
+}
+
+double cipher_exp_5_euston_plain(double x,
+                                 const EustonSoftmaxConfig& config) {
+    const double reduction =
+        std::ldexp(1.0, config.exp_range_reduction_power);
+    const double u = 0.5 * (x / reduction);
+    double power = 1.0;
+    double poly = kCipherExp5EustonCoeffs[0];
+    for (std::size_t i = 1; i < kCipherExp5EustonCoeffs.size(); ++i) {
+        power *= u;
+        poly += kCipherExp5EustonCoeffs[i] * power;
+    }
+    double value = poly * poly;
+    for (int i = 0; i < config.exp_range_reduction_power; ++i) {
+        value *= value;
+    }
+    return value;
+}
+
+double inverse_euston_plain(double sum,
+                            const EustonSoftmaxConfig& config) {
+    const double z = sum / config.inverse_bound;
+    double y = 1.0 - z;
+    double res = 1.0 + y;
+    for (int i = 0; i < config.inverse_iters; ++i) {
+        y *= y;
+        res *= 1.0 + y;
+    }
+    return res / config.inverse_bound;
 }
 
 std::vector<seal::Ciphertext> half_pack_encrypt_slots(
@@ -607,18 +653,11 @@ seal::Ciphertext cipher_exp_5_euston(const seal::SEALContext& context,
     seal::Evaluator& evaluator = evaluator_handle.get();
     seal::Ciphertext x_eval;
     x_eval = x;
-    x_eval.scale() *= 2.0;
+    const double reduction =
+        std::ldexp(1.0, config.exp_range_reduction_power);
+    x_eval.scale() *= 2.0 * reduction;
     constexpr int degree = 8;
-    const std::vector<double> base_coeffs{
-        0.9999176045120705,
-        0.9987416303869157,
-        0.4953285812872865,
-        0.159281595830637,
-        0.03551592614263832,
-        0.00533666218566905,
-        0.00048218432821377466,
-        1.9546405829954175e-05};
-    const std::vector<double>& coeffs = base_coeffs;
+    const auto& coeffs = kCipherExp5EustonCoeffs;
 
     std::vector<seal::Ciphertext> xs(degree);
     xs[1] = x_eval;
@@ -712,6 +751,13 @@ seal::Ciphertext cipher_exp_5_euston(const seal::SEALContext& context,
         square_rescale_natural_inplace(res, evaluator, relin_keys);
     } else {
         square_rescale_inplace(res, evaluator, relin_keys, target_scale);
+    }
+    for (int i = 0; i < config.exp_range_reduction_power; ++i) {
+        if (config.use_euston_scale_metadata_tricks) {
+            square_rescale_natural_inplace(res, evaluator, relin_keys);
+        } else {
+            square_rescale_inplace(res, evaluator, relin_keys, target_scale);
+        }
     }
     return res;
 }
@@ -1127,7 +1173,7 @@ EustonSoftmaxConfig bert_large_128_euston_softmax_config() {
     return config;
 }
 
-EustonSoftmaxConfig bert_base_64_euston_softmax_config() {
+EustonSoftmaxConfig gpt2_64_euston_softmax_config() {
     EustonSoftmaxConfig config;
     config.sequence_length = 64;
     config.num_heads = 12;
@@ -1311,6 +1357,47 @@ std::vector<HostMatrix> reference_euston_softmax(
                 const double p = std::exp(
                     config.attention_score_scale * x -
                     config.public_exp_shift) / denom;
+                if (config.transposed_scores) {
+                    out[head][key][query] = p;
+                } else {
+                    out[head][query][key] = p;
+                }
+            }
+        }
+    }
+    return out;
+}
+
+std::vector<HostMatrix> reference_euston_softmax_approx(
+    const std::vector<HostMatrix>& shifted_scores,
+    const EustonSoftmaxConfig& config) {
+    validate_config(config);
+    validate_scores(shifted_scores, config);
+    const std::size_t seq = config.sequence_length;
+    std::vector<HostMatrix> out(
+        config.num_heads,
+        HostMatrix(seq, std::vector<double>(seq, 0.0)));
+
+    for (std::size_t head = 0; head < config.num_heads; ++head) {
+        for (std::size_t query = 0; query < seq; ++query) {
+            std::vector<double> exp_values(seq, 0.0);
+            double sum = 0.0;
+            for (std::size_t key = 0; key < seq; ++key) {
+                const double score = config.transposed_scores
+                    ? shifted_scores[head][key][query]
+                    : shifted_scores[head][query][key];
+                const double x =
+                    config.attention_score_scale * score -
+                    config.public_exp_shift;
+                const double exp_approx =
+                    cipher_exp_5_euston_plain(x, config);
+                exp_values[key] = exp_approx;
+                sum += exp_approx;
+            }
+
+            const double inverse = inverse_euston_plain(sum, config);
+            for (std::size_t key = 0; key < seq; ++key) {
+                const double p = exp_values[key] * inverse;
                 if (config.transposed_scores) {
                     out[head][key][query] = p;
                 } else {

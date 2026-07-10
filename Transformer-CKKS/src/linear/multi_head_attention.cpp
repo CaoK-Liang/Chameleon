@@ -395,7 +395,7 @@ MultiHeadAttentionConfig bert_large_256_multi_head_attention_config() {
     return config;
 }
 
-MultiHeadAttentionConfig bert_base_64_multi_head_attention_config() {
+MultiHeadAttentionConfig gpt2_64_multi_head_attention_config() {
     MultiHeadAttentionConfig config;
     config.sequence_length = 64;
     config.hidden_size = kBertBaseHiddenSize;
