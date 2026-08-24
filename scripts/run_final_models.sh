@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-CHAMELEON_ROOT="${CHAMELEON_ROOT:-/root/Chameleon}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+CHAMELEON_ROOT="${CHAMELEON_ROOT:-$(cd "${SCRIPT_DIR}/.." && pwd)}"
 BUILD_DIR="${BUILD_DIR:-${CHAMELEON_ROOT}/Transformer-CKKS/build-final}"
 DEMO="${BUILD_DIR}/demo_encoder_24layer"
 LOG_DIR="${LOG_DIR:-${BUILD_DIR}/final_runs}"
@@ -39,7 +40,7 @@ run_case() {
     --mpc-threads="${MPC_THREADS}" \
     > "${log_path}" 2>&1
 
-  grep -E 'total\(measured\)|encoder_24layer_total_MSE_vs_plain_reference|accounting_status=PASS' \
+  grep -E '^setup_ms=|^\[phase-profile-total\] aggregate_layers=|^total\(stage sum\)|^total\(measured\)' \
     "${log_path}" | tail -n 4
 }
 

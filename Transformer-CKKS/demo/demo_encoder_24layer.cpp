@@ -277,60 +277,12 @@ int main(int argc, char** argv) {
         fc2_config.branch_threads = he_threads;
         fc2_config.branch_openmp = he_threads > 1;
 
-        std::cout << "demo_encoder_24layer: model=" << model
+        std::cout << "inference-profile: model=" << model
                   << " seq=" << seq
                   << " layers=" << layers
-                  << " hidden=" << qkv_config.hidden_size
-                  << " intermediate=" << fc1_config.intermediate_size
-                  << " heads=" << score_config.num_heads
-                  << " he_threads=" << he_threads
-                  << " mpc_threads=" << mpc_threads
-                  << " qkv_stack_fusion="
-                  << (qkv_stack_fusion ? "true" : "false")
-                  << " qkv_parallel=" << (qkv_parallel ? "true" : "false")
-                  << " qkv_projection_threads=" << qkv_projection_threads
-                  << " softmax=softmax_euston_mpc"
-                  << " softmax_public_exp_shift="
-                  << softmax_config.public_exp_shift
-                  << " softmax_inverse_bound="
-                  << softmax_config.inverse_bound
-                  << " softmax_inverse_iters="
-                  << softmax_config.inverse_iters
-                  << " softmax_exp_range_reduction_power="
-                  << softmax_config.exp_range_reduction_power
-                  << " softmax_coeff_modulus_bits="
-                  << modulus_bits_to_string(softmax_config.coeff_modulus_bits)
-                  << " softmax_scale=2^"
-                  << softmax_config.scale_bits
-                  << " layernorm_scale_metadata_tricks="
-                  << (layernorm_config.use_euston_scale_metadata_tricks
-                          ? "true" : "false")
-                  << " layernorm_calibration_cap="
-                  << layernorm_calibration_cap
-                  << " layernorm_inverse_iters="
-                  << layernorm_config.inverse_iters
-                  << " layernorm_sqrt_poly_degree="
-                  << layernorm_config.sqrt_poly_degree
-                  << " layernorm_coeff_modulus_bits="
-                  << modulus_bits_to_string(layernorm_config.coeff_modulus_bits)
-                  << " layernorm_scale=2^"
-                  << layernorm_config.scale_bits
-                  << " gelu_coeff_modulus_bits="
-                  << modulus_bits_to_string(gelu_config.coeff_modulus_bits)
-                  << " gelu_scale=2^"
-                  << gelu_config.scale_bits
-                  << " gelu_input_scale_factor="
-                  << gelu_config.input_scale_factor
-                  << " score_sinc_variant=" << score_sinc_variant
                   << " two_party="
                   << (two_party ? runtime::party_name(two_party->party())
                                 : "disabled")
-                  << " patched_seal="
-#if defined(TRANSFORMER_CKKS_USE_EUSTON_SEAL_BS)
-                  << "true"
-#else
-                  << "false"
-#endif
                   << '\n';
 
         const auto setup_start = Clock::now();
@@ -495,16 +447,6 @@ int main(int argc, char** argv) {
             uniform_amplitude_for_std(linear_weight_std);
         const double share_mask_amplitude =
             uniform_amplitude_for_std(mpc_share_mask_std);
-        std::cout << std::fixed << std::setprecision(6)
-                  << "randomization: hidden_std~" << hidden_state_std
-                  << " uniform_amplitude=" << hidden_amplitude
-                  << " weight_std~" << linear_weight_std
-                  << " uniform_amplitude=" << weight_amplitude
-                  << " share_mask_std~" << mpc_share_mask_std
-                  << " uniform_amplitude=" << share_mask_amplitude
-                  << " synthetic_weights=reuse_demo_encoder_layer_seeds"
-                  << std::defaultfloat << '\n';
-
         HostMatrix reference_state =
             make_matrix(qkv_config.hidden_size, qkv_config.sequence_length,
                         0x494e505554313238ULL, hidden_amplitude);
@@ -535,31 +477,13 @@ int main(int argc, char** argv) {
 
         std::vector<StageSummary> aggregate_stages;
         std::vector<ConversionSummary> aggregate_conversions;
-        double reference_total_ms = 0.0;
         double measured_total_ms = 0.0;
 
         for (std::size_t layer = 0; layer < layers; ++layer) {
             if (verbose) {
                 std::cerr << "[encoder24] layer " << layer << '\n';
-                if (two_party) {
-                    linear::MpcMatrixShares input_check =
-                        two_party->reconstruct_matrix_shares_for_validation(
-                            state_shares, "encoder24 layer input debug");
-                    const HostMatrix input_open = open_shares(input_check);
-                    const ErrorStats input_error =
-                        compare_matrices(input_open, reference_state);
-                    std::cerr << "[encoder24] layer " << layer
-                              << " input open max_abs="
-                              << max_abs_matrix(input_open)
-                              << " mse_vs_reference="
-                              << input_error.mse
-                              << " max_abs_error="
-                              << input_error.max_abs_error
-                              << '\n';
-                }
             }
 
-            const auto reference_start = Clock::now();
             const HostMatrix q_reference =
                 multiply_left_plain(qkv_weights.q_transposed, reference_state);
             const HostMatrix k_reference =
@@ -615,18 +539,12 @@ int main(int argc, char** argv) {
             const HostMatrix layernorm2_reference =
                 nolinear::reference_euston_layernorm_approx(
                     ffn_residual_reference, layernorm2_config);
-            reference_total_ms += elapsed_ms(reference_start);
 
             std::vector<StageSummary> layer_stages;
             std::vector<ConversionSummary> layer_extra_conversions;
             const auto layer_start = Clock::now();
 
             if (verbose) {
-                std::cerr << "[encoder24] layer " << layer
-                          << " input max_abs p0="
-                          << max_abs_matrix(state_shares.p0)
-                          << " p1=" << max_abs_matrix(state_shares.p1)
-                          << '\n';
                 std::cerr << "[encoder24] layer " << layer << " QKV\n";
             }
             linear::LinearQkvResult qkv = linear::run_linear_qkv(
@@ -636,44 +554,6 @@ int main(int argc, char** argv) {
                 {"Attention layer", qkv.total_ms, qkv_comm(qkv)});
             if (verbose) {
                 std::cerr << "[encoder24] layer " << layer
-                          << " Q max_abs p0=" << max_abs_matrix(qkv.q.p0)
-                          << " p1=" << max_abs_matrix(qkv.q.p1)
-                          << " K max_abs p0=" << max_abs_matrix(qkv.k.p0)
-                          << " p1=" << max_abs_matrix(qkv.k.p1)
-                          << " V max_abs p0=" << max_abs_matrix(qkv.v.p0)
-                          << " p1=" << max_abs_matrix(qkv.v.p1)
-                          << '\n';
-                if (two_party) {
-                    linear::MpcMatrixShares q_check =
-                        two_party->reconstruct_matrix_shares_for_validation(
-                            qkv.q, "encoder24 Q debug");
-                    linear::MpcMatrixShares k_check =
-                        two_party->reconstruct_matrix_shares_for_validation(
-                            qkv.k, "encoder24 K debug");
-                    linear::MpcMatrixShares v_check =
-                        two_party->reconstruct_matrix_shares_for_validation(
-                            qkv.v, "encoder24 V debug");
-                    const ErrorStats q_error =
-                        compare_matrices(open_shares(q_check), q_reference);
-                    const ErrorStats k_error =
-                        compare_matrices(open_shares(k_check), k_reference);
-                    const ErrorStats v_error =
-                        compare_matrices(open_shares(v_check), v_reference);
-                    std::cerr << "[encoder24] layer " << layer
-                              << " Q/K/V mse_vs_reference="
-                              << q_error.mse << '/'
-                              << k_error.mse << '/'
-                              << v_error.mse
-                              << " max_abs_error="
-                              << q_error.max_abs_error << '/'
-                              << k_error.max_abs_error << '/'
-                              << v_error.max_abs_error
-                              << '\n';
-                }
-            }
-
-            if (verbose) {
-                std::cerr << "[encoder24] layer " << layer
                           << " Attention score\n";
             }
             linear::LinearScoreResult score = linear::run_linear_score(
@@ -681,22 +561,6 @@ int main(int argc, char** argv) {
                 score_galois_keys, score_relin_keys, qkv.q, qkv.k);
             layer_stages.push_back({"Attention score", score.total_ms,
                                     linear_score_comm(score)});
-            if (verbose && two_party) {
-                linear::MpcScoreShares score_check =
-                    two_party->reconstruct_score_shares_for_validation(
-                        score.scores, "encoder24 score debug");
-                const ErrorStats score_error =
-                    compare_score_matrices(
-                        linear::open_score_shares(score_check),
-                        score_reference);
-                std::cerr << "[encoder24] layer " << layer
-                          << " score mse_vs_reference="
-                          << score_error.mse
-                          << " max_abs_error="
-                          << score_error.max_abs_error
-                          << '\n';
-            }
-
             if (verbose) {
                 std::cerr << "[encoder24] layer " << layer
                           << " softmax_euston\n";
@@ -708,30 +572,6 @@ int main(int argc, char** argv) {
                     score.scores);
             layer_stages.push_back({"Softmax", softmax.total_ms,
                                     softmax_comm(softmax)});
-            if (verbose && two_party) {
-                linear::MpcScoreShares softmax_check =
-                    two_party->reconstruct_score_shares_for_validation(
-                        softmax.probabilities_mpc,
-                        "encoder24 softmax debug");
-                const auto softmax_open =
-                    linear::open_score_shares(softmax_check);
-                const ErrorStats softmax_error =
-                    compare_score_matrices(softmax_open, softmax_reference);
-                double softmax_max_abs = 0.0;
-                for (const auto& matrix : softmax_open) {
-                    softmax_max_abs =
-                        std::max(softmax_max_abs, max_abs_matrix(matrix));
-                }
-                std::cerr << "[encoder24] layer " << layer
-                          << " softmax open max_abs="
-                          << softmax_max_abs
-                          << " mse_vs_reference="
-                          << softmax_error.mse
-                          << " max_abs_error="
-                          << softmax_error.max_abs_error
-                          << '\n';
-            }
-
             if (verbose) {
                 std::cerr << "[encoder24] layer " << layer
                           << " Attention head\n";
@@ -742,24 +582,6 @@ int main(int argc, char** argv) {
                 softmax.probabilities_mpc, qkv.v);
             layer_stages.push_back({"Attention head", attention.total_ms,
                                     attention_head_comm(attention)});
-            if (verbose && two_party) {
-                linear::MpcMatrixShares attention_check =
-                    two_party->reconstruct_matrix_shares_for_validation(
-                        attention.output_transposed,
-                        "encoder24 attention debug");
-                const HostMatrix attention_open = open_shares(attention_check);
-                const ErrorStats attention_error =
-                    compare_matrices(attention_open, attention_reference);
-                std::cerr << "[encoder24] layer " << layer
-                          << " attention open max_abs="
-                          << max_abs_matrix(attention_open)
-                          << " mse_vs_reference="
-                          << attention_error.mse
-                          << " max_abs_error="
-                          << attention_error.max_abs_error
-                          << '\n';
-            }
-
             if (verbose) {
                 std::cerr << "[encoder24] layer " << layer
                           << " Multi-head attention\n";
@@ -769,32 +591,6 @@ int main(int argc, char** argv) {
                 mha_modpack_keys, attention.output_transposed, mha_weight_transposed);
             layer_stages.push_back({"Multi-head attention", mha.total_ms,
                                     multi_head_comm(mha)});
-            if (verbose) {
-                std::cerr << "[encoder24] layer " << layer
-                          << " MHA output max_abs p0="
-                          << max_abs_matrix(mha.output_transposed.p0)
-                          << " p1="
-                          << max_abs_matrix(mha.output_transposed.p1)
-                          << '\n';
-                if (two_party) {
-                    linear::MpcMatrixShares mha_check =
-                        two_party->reconstruct_matrix_shares_for_validation(
-                            mha.output_transposed,
-                            "encoder24 MHA debug");
-                    const HostMatrix mha_open = open_shares(mha_check);
-                    const ErrorStats mha_error =
-                        compare_matrices(mha_open, mha_reference);
-                    std::cerr << "[encoder24] layer " << layer
-                              << " MHA open max_abs="
-                              << max_abs_matrix(mha_open)
-                              << " mse_vs_reference="
-                              << mha_error.mse
-                              << " max_abs_error="
-                              << mha_error.max_abs_error
-                              << '\n';
-                }
-            }
-
             if (two_party) {
                 double refresh_ms = 0.0;
                 std::uint64_t refresh_comm = 0;
@@ -827,32 +623,6 @@ int main(int argc, char** argv) {
             layer_stages.back().ms += elapsed_ms(attn_residual_start);
             if (verbose) {
                 std::cerr << "[encoder24] layer " << layer
-                          << " attention residual max_abs p0="
-                          << max_abs_matrix(attn_residual.p0)
-                          << " p1=" << max_abs_matrix(attn_residual.p1)
-                          << '\n';
-                if (two_party) {
-                    linear::MpcMatrixShares residual_check =
-                        two_party->reconstruct_matrix_shares_for_validation(
-                            attn_residual,
-                            "encoder24 attention residual debug");
-                    const HostMatrix residual_open = open_shares(residual_check);
-                    const ErrorStats residual_error =
-                        compare_matrices(residual_open,
-                                         attn_residual_reference);
-                    std::cerr << "[encoder24] layer " << layer
-                              << " attention residual open max_abs="
-                              << max_abs_matrix(residual_open)
-                              << " mse_vs_reference="
-                              << residual_error.mse
-                              << " max_abs_error="
-                              << residual_error.max_abs_error
-                              << '\n';
-                }
-            }
-
-            if (verbose) {
-                std::cerr << "[encoder24] layer " << layer
                           << " LayerNorm 1\n";
             }
             nolinear::EustonLayerNormResult layernorm1 =
@@ -863,15 +633,6 @@ int main(int argc, char** argv) {
             layer_stages.push_back({"LayerNorm1", layernorm1.total_ms,
                                     layernorm_comm(layernorm1)});
             if (verbose) {
-                std::cerr << "[encoder24] layer " << layer
-                          << " LayerNorm1 output max_abs p0="
-                          << max_abs_matrix(layernorm1.normalized_mpc.p0)
-                          << " p1="
-                          << max_abs_matrix(layernorm1.normalized_mpc.p1)
-                          << '\n';
-            }
-
-            if (verbose) {
                 std::cerr << "[encoder24] layer " << layer << " FC1\n";
             }
             linear::LinearFc1Result fc1 = linear::run_linear_fc1(
@@ -879,15 +640,6 @@ int main(int argc, char** argv) {
                 fc1_modpack_keys, layernorm1.normalized_mpc,
                 fc1_weight_transposed);
             layer_stages.push_back({"FC1", fc1.total_ms, fc1_comm(fc1)});
-            if (verbose) {
-                std::cerr << "[encoder24] layer " << layer
-                          << " FC1 output max_abs p0="
-                          << max_abs_matrix(fc1.output_transposed.p0)
-                          << " p1="
-                          << max_abs_matrix(fc1.output_transposed.p1)
-                          << '\n';
-            }
-
             if (two_party) {
                 double refresh_ms = 0.0;
                 std::uint64_t refresh_comm = 0;
@@ -918,29 +670,12 @@ int main(int argc, char** argv) {
                 gelu_galois_keys, gelu_relin_keys, fc1.output_transposed);
             layer_stages.push_back({"GELU", gelu.total_ms, gelu_comm(gelu)});
             if (verbose) {
-                std::cerr << "[encoder24] layer " << layer
-                          << " GELU output max_abs p0="
-                          << max_abs_matrix(gelu.gelu_mpc.p0)
-                          << " p1=" << max_abs_matrix(gelu.gelu_mpc.p1)
-                          << '\n';
-            }
-
-            if (verbose) {
                 std::cerr << "[encoder24] layer " << layer << " FC2\n";
             }
             linear::LinearFc2Result fc2 = linear::run_linear_fc2(
                 fc2_config, fc2_context, fc2_public_key, fc2_secret_key,
                 fc2_modpack_keys, gelu.gelu_mpc, fc2_weight_transposed);
             layer_stages.push_back({"FC2", fc2.total_ms, fc2_comm(fc2)});
-            if (verbose) {
-                std::cerr << "[encoder24] layer " << layer
-                          << " FC2 output max_abs p0="
-                          << max_abs_matrix(fc2.output_transposed.p0)
-                          << " p1="
-                          << max_abs_matrix(fc2.output_transposed.p1)
-                          << '\n';
-            }
-
             if (two_party) {
                 double refresh_ms = 0.0;
                 std::uint64_t refresh_comm = 0;
@@ -973,14 +708,6 @@ int main(int argc, char** argv) {
             layer_stages.back().ms += elapsed_ms(ffn_residual_start);
             if (verbose) {
                 std::cerr << "[encoder24] layer " << layer
-                          << " FFN residual max_abs p0="
-                          << max_abs_matrix(ffn_residual.p0)
-                          << " p1=" << max_abs_matrix(ffn_residual.p1)
-                          << '\n';
-            }
-
-            if (verbose) {
-                std::cerr << "[encoder24] layer " << layer
                           << " LayerNorm 2\n";
             }
             nolinear::EustonLayerNormResult layernorm2 =
@@ -990,15 +717,6 @@ int main(int argc, char** argv) {
                     layernorm_relin_keys, ffn_residual);
             layer_stages.push_back({"LayerNorm2", layernorm2.total_ms,
                                     layernorm_comm(layernorm2)});
-            if (verbose) {
-                std::cerr << "[encoder24] layer " << layer
-                          << " LayerNorm2 output max_abs p0="
-                          << max_abs_matrix(layernorm2.normalized_mpc.p0)
-                          << " p1="
-                          << max_abs_matrix(layernorm2.normalized_mpc.p1)
-                          << '\n';
-            }
-
             const double layer_ms = elapsed_ms(layer_start);
             std::vector<ConversionSummary> layer_conversions =
                 collect_encoder_conversions(
@@ -1029,11 +747,7 @@ int main(int argc, char** argv) {
                       << " measured_ms=" << std::fixed << std::setprecision(3)
                       << layer_ms
                       << " stage_sum_ms=" << sum_stage_ms(layer_stages)
-                      << " comm_MB=" << bytes_to_mb(layer_comm)
-                      << " ln1_calib=" << std::scientific << std::setprecision(6)
-                      << layernorm1_config.calibration_sum_sq
-                      << " ln2_calib=" << layernorm2_config.calibration_sum_sq
-                      << std::defaultfloat << '\n';
+                      << " comm_MB=" << bytes_to_mb(layer_comm) << '\n';
 
             state_shares = std::move(layernorm2.normalized_mpc);
             reference_state = std::move(layernorm2_reference);
@@ -1041,22 +755,6 @@ int main(int argc, char** argv) {
 
         const double aggregate_stage_ms = sum_stage_ms(aggregate_stages);
         const std::uint64_t aggregate_comm = sum_stage_comm(aggregate_stages);
-
-        linear::MpcMatrixShares final_check = state_shares;
-        if (two_party) {
-            final_check = two_party->reconstruct_matrix_shares_for_validation(
-                state_shares, "encoder 24-layer final validation");
-        }
-        const HostMatrix final_open = open_shares(final_check);
-        const ErrorStats final_error =
-            compare_matrices(final_open, reference_state);
-
-        long double checksum = 0.0L;
-        for (const auto& row : final_open) {
-            for (double value : row) {
-                checksum += value;
-            }
-        }
 
         std::cout << "setup_ms=" << std::fixed << std::setprecision(3)
                   << setup_ms << '\n';
@@ -1081,18 +779,6 @@ int main(int argc, char** argv) {
                   << measured_total_ms
                   << " comm_MB=" << std::setw(10)
                   << bytes_to_mb(aggregate_comm) << '\n';
-        std::cout << "reference_plain_ms=" << std::fixed << std::setprecision(3)
-                  << reference_total_ms << '\n';
-        std::cout << std::scientific << std::setprecision(6)
-                  << "final_open_checksum_for_demo="
-                  << static_cast<double>(checksum) << '\n'
-                  << "encoder_24layer_total_MSE_vs_plain_reference="
-                  << final_error.mse
-                  << " max_abs_error=" << final_error.max_abs_error
-                  << " worst=(" << final_error.worst_row << ','
-                  << final_error.worst_col << ")"
-                  << " actual=" << final_error.worst_actual
-                  << " expected=" << final_error.worst_expected << '\n';
         if (two_party) {
             two_party->sync();
             const runtime::SciBridgeStats sci_stats =

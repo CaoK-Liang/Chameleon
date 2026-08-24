@@ -73,8 +73,8 @@ void validate_config(const EustonSoftmaxConfig& config) {
         throw std::invalid_argument(
             "Euston column-packed softmax currently targets 12 or 16 heads");
     }
-    if (config.poly_modulus_degree != 16384) {
-        throw std::invalid_argument("32-full-ciphertext Euston softmax requires CKKS N=16384");
+    if (config.poly_modulus_degree != 32768) {
+        throw std::invalid_argument("Euston softmax requires CKKS N=32768");
     }
     if (config.poly_modulus_degree / 2 !=
         config.sequence_length * groups_per_ciphertext(config)) {

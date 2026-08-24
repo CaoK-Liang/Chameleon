@@ -15,7 +15,7 @@ struct EustonLayerNormConfig {
     std::size_t hidden_size = 1024;
     bool transposed_input = true;
 
-    std::size_t poly_modulus_degree = 16384;
+    std::size_t poly_modulus_degree = 32768;
     std::vector<int> coeff_modulus_bits =
         {58, 42, 42, 42, 42, 42, 42, 53, 53, 40, 58};
     int scale_bits = 40;

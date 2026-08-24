@@ -94,8 +94,8 @@ void validate_config(const EustonLayerNormConfig& config) {
         throw std::invalid_argument(
             "Euston LayerNorm currently targets hidden_size=768 or 1024");
     }
-    if (config.poly_modulus_degree != 16384) {
-        throw std::invalid_argument("Euston LayerNorm requires CKKS N=16384");
+    if (config.poly_modulus_degree != 32768) {
+        throw std::invalid_argument("Euston LayerNorm requires CKKS N=32768");
     }
     const std::size_t block_size = feature_block_size(config);
     if (block_size == 0 || config.hidden_size % block_size != 0 ||

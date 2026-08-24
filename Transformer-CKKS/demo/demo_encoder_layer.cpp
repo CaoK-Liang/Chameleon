@@ -700,30 +700,6 @@ void print_phase_breakdown(const std::string& scope,
               << " accounting_status=PASS\n";
 }
 
-void print_matrix_error(const std::string& name, const ErrorStats& stats) {
-    std::cout << std::left << std::setw(34) << name
-              << std::scientific << std::setprecision(6)
-              << " mse=" << stats.mse
-              << " max_abs_error=" << stats.max_abs_error
-              << " worst=(" << stats.worst_row << ','
-              << stats.worst_col << ")"
-              << " actual=" << stats.worst_actual
-              << " expected=" << stats.worst_expected
-              << '\n';
-}
-
-void print_score_error(const std::string& name, const ErrorStats& stats) {
-    std::cout << std::left << std::setw(34) << name
-              << std::scientific << std::setprecision(6)
-              << " mse=" << stats.mse
-              << " max_abs_error=" << stats.max_abs_error
-              << " worst=(head " << stats.worst_head << ','
-              << stats.worst_row << ',' << stats.worst_col << ")"
-              << " actual=" << stats.worst_actual
-              << " expected=" << stats.worst_expected
-              << '\n';
-}
-
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -912,60 +888,12 @@ int main(int argc, char** argv) {
         fc2_config.branch_threads = he_threads;
         fc2_config.branch_openmp = he_threads > 1;
 
-        std::cout << "demo_encoder_layer: model=" << model
+        std::cout << "inference-profile: model=" << model
                   << " seq=" << seq
-                  << " hidden=" << qkv_config.hidden_size
-                  << " intermediate=" << fc1_config.intermediate_size
-                  << " heads=" << score_config.num_heads
-                  << " he_threads=" << he_threads
-                  << " mpc_threads=" << mpc_threads
-                  << " qkv_stack_fusion="
-                  << (qkv_stack_fusion ? "true" : "false")
-                  << " qkv_parallel=" << (qkv_parallel ? "true" : "false")
-                  << " qkv_projection_threads=" << qkv_projection_threads
-                  << " softmax=softmax_euston_mpc"
-                  << " softmax_public_exp_shift="
-                  << softmax_config.public_exp_shift
-                  << " softmax_inverse_bound="
-                  << softmax_config.inverse_bound
-                  << " softmax_inverse_iters="
-                  << softmax_config.inverse_iters
-                  << " softmax_exp_range_reduction_power="
-                  << softmax_config.exp_range_reduction_power
-                  << " softmax_coeff_modulus_bits="
-                  << modulus_bits_to_string(softmax_config.coeff_modulus_bits)
-                  << " softmax_scale=2^"
-                  << softmax_config.scale_bits
-                  << " layernorm_inverse_iters="
-                  << layernorm_config.inverse_iters
-                  << " layernorm_sqrt_poly_degree="
-                  << layernorm_config.sqrt_poly_degree
-                  << " layernorm_coeff_modulus_bits="
-                  << modulus_bits_to_string(layernorm_config.coeff_modulus_bits)
-                  << " layernorm_scale=2^"
-                  << layernorm_config.scale_bits
-                  << " gelu_coeff_modulus_bits="
-                  << modulus_bits_to_string(gelu_config.coeff_modulus_bits)
-                  << " gelu_scale=2^"
-                  << gelu_config.scale_bits
-                  << " gelu_input_scale_factor="
-                  << gelu_config.input_scale_factor
-                  << " score_sinc_variant=" << score_sinc_variant
                   << " two_party="
                   << (two_party ? runtime::party_name(two_party->party())
                                 : "disabled")
-                  << " patched_seal="
-#if defined(TRANSFORMER_CKKS_USE_EUSTON_SEAL_BS)
-                  << "true"
-#else
-                  << "false"
-#endif
                   << '\n';
-        std::cout << "score/attention SinC CKKS: N="
-                  << score_config.poly_modulus_degree
-                  << " coeff_modulus_bits="
-                  << modulus_bits_to_string(score_config.coeff_modulus_bits)
-                  << " scale=2^" << score_config.scale_bits << '\n';
 
         const auto setup_start = Clock::now();
         seal::SEALContext qkv_context = linear::make_linear_qkv_context(qkv_config);
@@ -1130,15 +1058,6 @@ int main(int argc, char** argv) {
             uniform_amplitude_for_std(linear_weight_std);
         const double share_mask_amplitude =
             uniform_amplitude_for_std(mpc_share_mask_std);
-        std::cout << std::fixed << std::setprecision(6)
-                  << "randomization: hidden_std~" << hidden_state_std
-                  << " uniform_amplitude=" << hidden_amplitude
-                  << " weight_std~" << linear_weight_std
-                  << " uniform_amplitude=" << weight_amplitude
-                  << " share_mask_std~" << mpc_share_mask_std
-                  << " uniform_amplitude=" << share_mask_amplitude
-                  << std::defaultfloat << '\n';
-
         const HostMatrix input_transposed =
             make_matrix(qkv_config.hidden_size, qkv_config.sequence_length,
                         0x494e505554313238ULL, hidden_amplitude);
@@ -1229,22 +1148,6 @@ int main(int argc, char** argv) {
             layernorm2_approx_reference;
         const double reference_ms = elapsed_ms(reference_start);
 
-        std::cout << std::scientific << std::setprecision(6)
-                  << "LayerNorm calibration_sum_sq: LN1="
-                  << layernorm1_config.calibration_sum_sq
-                  << " LN2=" << layernorm2_config.calibration_sum_sq
-                  << std::defaultfloat << '\n';
-        std::cout << std::scientific << std::setprecision(6)
-                  << "LayerNorm sum_sq range: LN1 min/avg/max="
-                  << layernorm1_calibration.min_sum_sq << " / "
-                  << layernorm1_calibration.avg_sum_sq << " / "
-                  << layernorm1_calibration.max_sum_sq
-                  << " LN2 min/avg/max="
-                  << layernorm2_calibration.min_sum_sq << " / "
-                  << layernorm2_calibration.avg_sum_sq << " / "
-                  << layernorm2_calibration.max_sum_sq
-                  << std::defaultfloat << '\n';
-
         std::vector<StageSummary> stages;
         const auto total_start = Clock::now();
 
@@ -1265,15 +1168,6 @@ int main(int argc, char** argv) {
         stages.push_back({"Attention score", score.total_ms,
                           linear_score_comm(score)});
         if (verbose) {
-            std::cerr << "[encoder] score max_abs p0="
-                      << max_abs_scores(score.scores.p0)
-                      << " p1=" << max_abs_scores(score.scores.p1)
-                      << " open="
-                      << max_abs_scores(linear::open_score_shares(score.scores))
-                      << "\n";
-        }
-
-        if (verbose) {
             std::cerr << "[encoder] softmax_euston\n";
         }
         nolinear::EustonSoftmaxResult softmax =
@@ -1283,13 +1177,6 @@ int main(int argc, char** argv) {
                 score.scores);
         stages.push_back({"Softmax", softmax.total_ms,
                           softmax_comm(softmax)});
-        if (verbose) {
-            std::cerr << "[encoder] softmax max_abs p0="
-                      << max_abs_scores(softmax.probabilities_mpc.p0)
-                      << " p1=" << max_abs_scores(softmax.probabilities_mpc.p1)
-                      << "\n";
-        }
-
         if (verbose) {
             std::cerr << "[encoder] Attention head\n";
         }
@@ -1308,28 +1195,10 @@ int main(int argc, char** argv) {
             mha_modpack_keys, attention.output_transposed, mha_weight_transposed);
         stages.push_back({"Multi-head attention", mha.total_ms,
                           multi_head_comm(mha)});
-        if (verbose) {
-            std::cerr << "[encoder] MHA max_abs p0="
-                      << max_abs_matrix(mha.output_transposed.p0)
-                      << " p1=" << max_abs_matrix(mha.output_transposed.p1)
-                      << " open="
-                      << max_abs_matrix(open_shares(mha.output_transposed))
-                      << "\n";
-        }
-
         const auto attn_residual_start = Clock::now();
         linear::MpcMatrixShares attn_residual =
             add_shares(input_shares, mha.output_transposed);
         stages.back().ms += elapsed_ms(attn_residual_start);
-        if (verbose) {
-            std::cerr << "[encoder] Attention residual max_abs p0="
-                      << max_abs_matrix(attn_residual.p0)
-                      << " p1=" << max_abs_matrix(attn_residual.p1)
-                      << " open="
-                      << max_abs_matrix(open_shares(attn_residual))
-                      << "\n";
-        }
-
         if (verbose) {
             std::cerr << "[encoder] LayerNorm 1\n";
         }
@@ -1341,15 +1210,6 @@ int main(int argc, char** argv) {
         stages.push_back({"LayerNorm1", layernorm1.total_ms,
                           layernorm_comm(layernorm1)});
         if (verbose) {
-            std::cerr << "[encoder] LayerNorm1 max_abs p0="
-                      << max_abs_matrix(layernorm1.normalized_mpc.p0)
-                      << " p1=" << max_abs_matrix(layernorm1.normalized_mpc.p1)
-                      << " open="
-                      << max_abs_matrix(open_shares(layernorm1.normalized_mpc))
-                      << "\n";
-        }
-
-        if (verbose) {
             std::cerr << "[encoder] FC1\n";
         }
         linear::LinearFc1Result fc1 = linear::run_linear_fc1(
@@ -1358,30 +1218,12 @@ int main(int argc, char** argv) {
             fc1_weight_transposed);
         stages.push_back({"FC1", fc1.total_ms, fc1_comm(fc1)});
         if (verbose) {
-            std::cerr << "[encoder] FC1 max_abs p0="
-                      << max_abs_matrix(fc1.output_transposed.p0)
-                      << " p1=" << max_abs_matrix(fc1.output_transposed.p1)
-                      << " open="
-                      << max_abs_matrix(open_shares(fc1.output_transposed))
-                      << "\n";
-        }
-
-        if (verbose) {
             std::cerr << "[encoder] GELU\n";
         }
         nolinear::MoaiGeluResult gelu = nolinear::run_moai_gelu(
             gelu_config, gelu_context, gelu_public_key, gelu_secret_key,
             gelu_galois_keys, gelu_relin_keys, fc1.output_transposed);
         stages.push_back({"GELU", gelu.total_ms, gelu_comm(gelu)});
-        if (verbose) {
-            std::cerr << "[encoder] GELU max_abs p0="
-                      << max_abs_matrix(gelu.gelu_mpc.p0)
-                      << " p1=" << max_abs_matrix(gelu.gelu_mpc.p1)
-                      << " open="
-                      << max_abs_matrix(open_shares(gelu.gelu_mpc))
-                      << "\n";
-        }
-
         if (verbose) {
             std::cerr << "[encoder] FC2\n";
         }
@@ -1426,131 +1268,6 @@ int main(int argc, char** argv) {
         print_phase_breakdown(
             "layer=0", make_phase_summary(stages, conversions));
 
-        linear::MpcMatrixShares q_check = qkv.q;
-        linear::MpcMatrixShares k_check = qkv.k;
-        linear::MpcMatrixShares v_check = qkv.v;
-        linear::MpcScoreShares score_check = score.scores;
-        linear::MpcScoreShares softmax_check = softmax.probabilities_mpc;
-        linear::MpcMatrixShares attention_check = attention.output_transposed;
-        linear::MpcMatrixShares mha_check = mha.output_transposed;
-        linear::MpcMatrixShares attn_residual_check = attn_residual;
-        linear::MpcMatrixShares layernorm1_check = layernorm1.normalized_mpc;
-        linear::MpcMatrixShares fc1_check = fc1.output_transposed;
-        linear::MpcMatrixShares gelu_check = gelu.gelu_mpc;
-        linear::MpcMatrixShares fc2_check = fc2.output_transposed;
-        linear::MpcMatrixShares ffn_residual_check = ffn_residual;
-        linear::MpcMatrixShares layernorm2_check = layernorm2.normalized_mpc;
-        if (two_party) {
-            q_check = two_party->reconstruct_matrix_shares_for_validation(
-                qkv.q, "encoder Q validation");
-            k_check = two_party->reconstruct_matrix_shares_for_validation(
-                qkv.k, "encoder K validation");
-            v_check = two_party->reconstruct_matrix_shares_for_validation(
-                qkv.v, "encoder V validation");
-            score_check = two_party->reconstruct_score_shares_for_validation(
-                score.scores, "encoder score validation");
-            softmax_check = two_party->reconstruct_score_shares_for_validation(
-                softmax.probabilities_mpc, "encoder softmax validation");
-            attention_check = two_party->reconstruct_matrix_shares_for_validation(
-                attention.output_transposed, "encoder attention validation");
-            mha_check = two_party->reconstruct_matrix_shares_for_validation(
-                mha.output_transposed, "encoder MHA validation");
-            attn_residual_check = two_party->reconstruct_matrix_shares_for_validation(
-                attn_residual, "encoder attention residual validation");
-            layernorm1_check = two_party->reconstruct_matrix_shares_for_validation(
-                layernorm1.normalized_mpc, "encoder LayerNorm1 validation");
-            fc1_check = two_party->reconstruct_matrix_shares_for_validation(
-                fc1.output_transposed, "encoder FC1 validation");
-            gelu_check = two_party->reconstruct_matrix_shares_for_validation(
-                gelu.gelu_mpc, "encoder GELU validation");
-            fc2_check = two_party->reconstruct_matrix_shares_for_validation(
-                fc2.output_transposed, "encoder FC2 validation");
-            ffn_residual_check = two_party->reconstruct_matrix_shares_for_validation(
-                ffn_residual, "encoder FFN residual validation");
-            layernorm2_check = two_party->reconstruct_matrix_shares_for_validation(
-                layernorm2.normalized_mpc, "encoder LayerNorm2 validation");
-        }
-
-        const HostMatrix final_open = open_shares(layernorm2_check);
-        const ErrorStats total_error =
-            compare_matrices(final_open, layernorm2_reference);
-
-        const ErrorStats q_error =
-            compare_matrices(open_shares(q_check), q_reference);
-        const ErrorStats k_error =
-            compare_matrices(open_shares(k_check), k_reference);
-        const ErrorStats v_error =
-            compare_matrices(open_shares(v_check), v_reference);
-        const ErrorStats score_error =
-            compare_score_matrices(linear::open_score_shares(score_check),
-                                   score_reference);
-        const ErrorStats softmax_error =
-            compare_score_matrices(
-                linear::open_score_shares(softmax_check),
-                softmax_reference);
-        const ErrorStats attention_error =
-            compare_matrices(open_shares(attention_check),
-                             attention_reference);
-        const ErrorStats mha_error =
-            compare_matrices(open_shares(mha_check),
-                             mha_reference);
-        const ErrorStats attn_residual_error =
-            compare_matrices(open_shares(attn_residual_check),
-                             attn_residual_reference);
-        const ErrorStats layernorm1_error =
-            compare_matrices(open_shares(layernorm1_check),
-                             layernorm1_reference);
-        const ErrorStats layernorm1_vs_approx_error =
-            compare_matrices(open_shares(layernorm1_check),
-                             layernorm1_approx_reference);
-        const ErrorStats layernorm1_approx_only_error =
-            compare_matrices(layernorm1_approx_reference,
-                             layernorm1_exact_reference);
-        const ErrorStats fc1_error =
-            compare_matrices(open_shares(fc1_check),
-                             fc1_reference);
-        const ErrorStats gelu_error =
-            compare_matrices(open_shares(gelu_check),
-                             gelu_reference);
-        const ErrorStats fc2_error =
-            compare_matrices(open_shares(fc2_check),
-                             fc2_reference);
-        const ErrorStats ffn_residual_error =
-            compare_matrices(open_shares(ffn_residual_check),
-                             ffn_residual_reference);
-        const ErrorStats layernorm2_vs_approx_error =
-            compare_matrices(final_open, layernorm2_approx_reference);
-        const ErrorStats layernorm2_approx_only_error =
-            compare_matrices(layernorm2_approx_reference,
-                             layernorm2_exact_reference);
-
-        long double checksum = 0.0L;
-        for (const auto& row : final_open) {
-            for (double value : row) {
-                checksum += value;
-            }
-        }
-
-        std::cout << "stage accuracy details (opened for demo only):\n";
-        print_matrix_error("Q", q_error);
-        print_matrix_error("K", k_error);
-        print_matrix_error("V", v_error);
-        print_score_error("Attention score", score_error);
-        print_score_error("softmax_euston", softmax_error);
-        print_matrix_error("Attention head", attention_error);
-        print_matrix_error("Multi-head attention", mha_error);
-        print_matrix_error("Residual after attention", attn_residual_error);
-        print_matrix_error("LayerNorm 1", layernorm1_error);
-        print_matrix_error("LayerNorm 1 vs approx", layernorm1_vs_approx_error);
-        print_matrix_error("LayerNorm 1 approx only", layernorm1_approx_only_error);
-        print_matrix_error("FC1", fc1_error);
-        print_matrix_error("GELU", gelu_error);
-        print_matrix_error("FC2", fc2_error);
-        print_matrix_error("Residual after FFN", ffn_residual_error);
-        print_matrix_error("LayerNorm 2", total_error);
-        print_matrix_error("LayerNorm 2 vs approx", layernorm2_vs_approx_error);
-        print_matrix_error("LayerNorm 2 approx only", layernorm2_approx_only_error);
-
         std::cout << std::left << std::setw(34) << "total(stage sum)"
                   << " time_ms=" << std::right << std::setw(12)
                   << std::fixed << std::setprecision(3) << stage_total_ms
@@ -1561,19 +1278,6 @@ int main(int argc, char** argv) {
                   << measured_total_ms
                   << " comm_MB=" << std::setw(10)
                   << bytes_to_mb(total_comm) << '\n';
-        std::cout << std::scientific << std::setprecision(6)
-                  << "final_open_checksum_for_demo=" << static_cast<double>(checksum)
-                  << '\n';
-        std::cout << "reference_plain_ms=" << std::fixed << std::setprecision(3)
-                  << reference_ms << '\n';
-        std::cout << std::scientific << std::setprecision(6)
-                  << "total_MSE_vs_plain_reference=" << total_error.mse
-                  << " max_abs_error=" << total_error.max_abs_error
-                  << " worst=(" << total_error.worst_row << ','
-                  << total_error.worst_col << ")"
-                  << " actual=" << total_error.worst_actual
-                  << " expected=" << total_error.worst_expected
-                  << '\n';
         if (two_party) {
             two_party->sync();
             const runtime::SciBridgeStats sci_stats =

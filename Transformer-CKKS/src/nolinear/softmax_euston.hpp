@@ -20,7 +20,7 @@ struct EustonSoftmaxConfig {
     double attention_score_scale = 1.0;
     double public_exp_shift = 0.0;
 
-    std::size_t poly_modulus_degree = 16384;
+    std::size_t poly_modulus_degree = 32768;
     std::vector<int> coeff_modulus_bits =
         {58, 38, 38, 38, 38, 38, 38, 38, 38,
          38, 38, 38, 38, 38, 38, 38, 42, 58};
